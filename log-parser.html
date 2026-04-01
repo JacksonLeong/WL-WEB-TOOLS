@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>传感器日志解析器</title>
+    <style>
+
+
+
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 0;
+            background-color: #f9f9f9;
+        }
+
+ 
+        /* 返回按钮样式 */
+        .back-to-menu {
+            position: fixed;
+            top: 20px;
+            left: 20px;
+            background: #45a049;
+            color: white;
+            padding: 8px 16px;
+            border-radius: 6px;
+            text-decoration: none;
+            font-size: 14px;
+            z-index: 1001; /* 提高层级 */
+            display: flex;
+            align-items: center;
+           transition: background 0.3s, transform 0.2s;
+        }
+/*
+        .back-to-menu:hover {
+            background: #45a049;
+            transform: translateX(-3px);
+        }*/
+
+        .container {
+            display: flex;
+            flex-direction: column;
+            width: 95%;
+            margin: 60px auto 20px; /* 修正此处：统一外边距 */
+            padding-top: 20px;
+        }
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            margin-bottom: 20px;
+        }
+        .header-left, .header-right {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+        }
+        .header-left h1, .header-right h1 {
+            margin: 0;
+            font-size: 1.5em;
+            color: #333;
+        }
+        .controls {
+            display: flex;
+            align-items: center;
+            margin-top: 10px;
+        }
+        .controls input[type="file"] {
+            margin-right: 10px;
+        }
+        .controls button {
+            padding: 8px 16px;
+            margin-right: 10px;
+            cursor: pointer;
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+        }
+        .controls button:hover {
+            background-color: #45a049;
+        }
+        #progress {
+            width: 100%;
+            height: 20px;
+            background: #eee;
+            margin: 10px 0;
+        }
+        #progressBar {
+            width: 0%;
+            height: 100%;
+            background: #4CAF50;
+            transition: width 0.3s;
+        }
+        .header-right input {
+            padding: 5px;
+            font-size: 1em;
+            margin-right: 10px;
+        }
+        .header-right button {
+            padding: 5px 10px;
+            font-size: 1em;
+            cursor: pointer;
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+        }
+        .header-right button:hover {
+            background-color: #45a049;
+        }
+        .output {
+            margin-top: 10px;
+            font-weight: bold;
+            color: #333;
+            display: flex;
+            align-items: center;
+        }
+        .output span {
+            margin-right: 10px;
+        }
+        table {
+            border-collapse: collapse;
+            width: 100%;
+            margin: 20px 0;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: center;
+        }
+        th {
+            background-color: #4CAF50;
+            color: white;
+        }
+        tr:nth-child(even) {
+            background-color: #f2f2f2;
+        }
+        .status-on {
+            color: red;
+            font-weight: bold;
+        }
+
+        /* 弹窗样式 */
+        #toast {
+            position: fixed;
+            top: 25%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background-color: #4CAF50;
+            color: white;
+            padding: 10px 20px;
+            border-radius: 5px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            display: none;
+            z-index: 1000;
+        }
+    </style>
+</head>
+<body>
+    <!-- 独立返回按钮 -->
+    <a href="index.html" class="back-to-menu">&larr; 返回目录</a>
+
+    <div class="container">
+        <!-- 头部 -->
+        <div class="header">
+            <!-- 左上角：传感器日志解析 -->
+            <div class="header-left">
+                <h1>传感器日志解析</h1>
+                <div class="controls">
+                    <input type="file" id="fileInput" accept=".txt,.log">
+                    <button onclick="parseFile()">开始解析</button>
+                    <button onclick="exportExcel()" id="exportBtn" disabled>导出Excel</button>
+                </div>
+                <div id="progress">
+                    <div id="progressBar"></div>
+                </div>
+            </div>
+
+            <!-- 右上角：生成订阅主题 -->
+            <div class="header-right">
+                <h1>生成订阅主题</h1>
+                <div class="controls">
+                    <label for="projectCode">项目编号：</label>
+                    <input type="text" id="projectCode" maxlength="10" placeholder="请输入10位字母或数字">
+                    <label for="hostId">主机ID：</label>
+                    <input type="text" id="hostId" maxlength="10" placeholder="请输入1-10位16进制数">
+                    <button onclick="generateOutput()">确定</button>
+                </div>
+                <div class="output">
+                    结果：<span id="output"></span>
+                    <button onclick="copyToClipboard()">复制</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 解析结果表格 -->
+        <div id="result"></div>
+
+        <!-- 自动消失的弹窗 -->
+        <div id="toast"></div>
+    </div>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.17.4/xlsx.full.min.js"></script>
+    <script>
+        let parsedData = [];
+        let maxSensors = 0;
+
+        // 显示自动消失的弹窗
+        function showToast(message, duration = 2000) {
+            const toast = document.getElementById('toast');
+            toast.textContent = message;
+            toast.style.display = 'block';
+
+            // 设置定时器，让弹窗在指定时间后消失
+            setTimeout(() => {
+                toast.style.display = 'none';
+            }, duration);
+        }
+
+        // 解析传感器数据
+        function parseSensorData(line) {
+            try {
+                const parts = line.trim().split("[INFO]");
+                if (parts.length < 2) return null;
+
+                const [timeStr, hexPart] = parts.map(p => p.trim());
+                const hexData = hexPart.split(/\s+/);
+
+                if (hexData.length < 15 || hexData[10] !== "1F") return null;
+
+                const bytes = hexData.map(b => parseInt(b, 16));
+
+                const timeParts = timeStr.match(/(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})(\.\d+)?/);
+                if (!timeParts) return null;
+
+                const timestamp = new Date(`${timeParts[1]}T${timeParts[2]}${timeParts[3] || ''}`);
+
+                const doorStatus = bytes[14];
+
+                let ffIndex = -1;
+                for (let i = 18; i < bytes.length - 1; i++) {
+                    if (bytes[i] === 0xFF && bytes[i + 1] === 0xFF) {
+                        ffIndex = i;
+                        break;
+                    }
+                }
+                if (ffIndex === -1) return null;
+
+                const sensors = [];
+                for (let i = 18; i <= ffIndex; i += 4) {
+                    if (i >= bytes.length) break;
+                    sensors.push(bytes[i]);
+                }
+
+                if (sensors.length > maxSensors) maxSensors = sensors.length;
+
+                const timerIdx = ffIndex + 2;
+                if (timerIdx + 1 >= bytes.length) return null;
+                const timer = Math.floor(((bytes[timerIdx + 1] << 8) | bytes[timerIdx]) / 60);
+
+                return {
+                    time: timestamp,
+                    door: doorStatus,
+                    sensors,
+                    timer
+                };
+            } catch (e) {
+                console.error("解析错误:", e);
+                return null;
+            }
+        }
+
+        // 开始解析文件
+        async function parseFile() {
+            const file = document.getElementById('fileInput').files[0];
+            if (!file) return showToast("请先选择文件",3000);
+
+            const reader = new FileReader();
+            reader.onprogress = e => {
+                const percent = (e.loaded / e.total * 100).toFixed(1);
+                document.getElementById('progressBar').style.width = percent + '%';
+            };
+
+            reader.onload = async e => {
+                maxSensors = 0;
+                const text = e.target.result;
+                const lines = text.split('\n');
+                parsedData = [];
+
+                for (const line of lines) {
+                    if (!line.includes("[INFO]")) continue;
+                    const result = parseSensorData(line);
+                    if (result) {
+                        parsedData.push(result);
+                        maxSensors = Math.max(maxSensors, result.sensors.length);
+                    }
+                }
+
+                let html = `<table>
+                    <tr>
+                        <th>时间</th>
+                        <th>门磁</th>
+                        ${Array.from({ length: maxSensors }, (_, i) => `<th>传感器${i + 1}</th>`).join('')}
+                        <th>倒计时(分钟)</th>
+                    </tr>`;
+
+                for (const result of parsedData) {
+                    const sensors = [...result.sensors];
+                    while (sensors.length < maxSensors) sensors.push(0);
+
+                    const localTime = result.time.toLocaleString('zh-CN', {
+                        year: 'numeric',
+                        month: '2-digit',
+                        day: '2-digit',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        second: '2-digit'
+                    });
+
+                    html += `<tr>
+                        <td>${localTime}</td>
+                        <td class="${result.door ? 'status-on' : ''}">${result.door ? '开' : '关'}</td>
+                        ${sensors.map(s =>
+                            `<td class="${s ? 'status-on' : ''}">${s ? '开' : '关'}</td>`
+                        ).join('')}
+                        <td>${result.timer}</td>
+                    </tr>`;
+                }
+
+                html += "</table>";
+                document.getElementById('result').innerHTML = html;
+                document.getElementById('exportBtn').disabled = false;
+                document.getElementById('progressBar').style.width = '100%';
+            };
+
+            reader.onerror = () => {
+                showToast("文件读取失败，请检查文件格式或重新选择文件！",3000);
+            };
+
+            reader.readAsText(file);
+        }
+
+        // 导出 Excel
+        function exportExcel() {
+            if (parsedData.length === 0) return showToast("没有可导出的数据",3000);
+
+            const headers = ['时间', '门磁',
+                ...Array.from({ length: maxSensors }, (_, i) => `传感器${i + 1}`),
+                '倒计时(分钟)'
+            ];
+
+            const data = parsedData.map(item => [
+                item.time,
+                item.door,
+                ...item.sensors,
+                item.timer
+            ]);
+
+            const ws = XLSX.utils.aoa_to_sheet([headers, ...data]);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "传感器数据");
+
+            XLSX.writeFile(wb, 'sensor_data.xlsx');
+        }
+
+        // 生成输出字符串
+        function generateOutput() {
+            const projectCode = document.getElementById('projectCode').value.trim().toUpperCase();
+            const hostId = document.getElementById('hostId').value.trim();
+
+            // 验证输入
+            if (!/^[A-Z0-9]{10}$/.test(projectCode)) {
+                showToast("项目编号必须是10位字母或数字！", 3000);
+                return;
+            }
+            if (!/^[0-9A-Fa-f]{1,10}$/.test(hostId)) {
+                showToast("主机ID必须是1-10位16进制数！", 3000);
+                return;
+            }
+
+            // 转换为主机ID十进制并补全为10位
+            const decimalHostId = parseInt(hostId, 16).toString().padStart(10, '0');
+
+            // 生成输出字符串
+            const output = `GRZS/${projectCode}/${decimalHostId}/S`;
+            document.getElementById('output').textContent = output;
+        }
+
+        // 复制输出字符串到剪贴板
+        function copyToClipboard() {
+            const outputText = document.getElementById('output').textContent;
+            if (!outputText) {
+                showToast("没有可复制的内容！", 3000);
+                return;
+            }
+
+            navigator.clipboard.writeText(outputText)
+                .then(() => {
+                    showToast("已复制到剪贴板！", 2000);
+                })
+                .catch(err => {
+                    console.error("复制失败:", err);
+                    showToast("复制失败，请重试！", 3000);
+                });
+        }
+    </script>
+</body>
+</html>

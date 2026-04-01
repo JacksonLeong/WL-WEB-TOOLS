@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>字符串转16进制打包</title>
+    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary-color: #2c7be5;
+            --success-color: #00d97e;
+            --gray-100: #f8fafc;
+            --gray-800: #1f2937;
+        }
+
+        body {
+            font-family: 'Roboto', sans-serif;
+            max-width: 800px;
+            margin: 40px auto;
+            padding: 0 20px;
+            line-height: 1.6;
+            background: var(--gray-100);
+            min-height: 100vh;
+        }
+
+        /* 返回按钮样式 */
+        .back-to-menu {
+            position: fixed;
+            top: 20px;
+            left: 20px;
+            background: #45a049;
+            color: white;
+            padding: 8px 16px;
+            border-radius: 6px;
+            text-decoration: none;
+            font-size: 14px;
+            z-index: 1001;
+            display: flex;
+            align-items: center;
+            transition: background 0.3s, transform 0.2s;
+        }
+
+        .back-to-menu:hover {
+            background: #45a049;
+            transform: translateX(-3px);
+        }
+
+        .container {
+            text-align: center;
+            padding: 30px;
+        }
+
+        h1 {
+            color: var(--primary-color);
+            margin-bottom: 40px;
+            font-size: 28px;
+            letter-spacing: -0.5px;
+        }
+
+        .controls {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+            margin-bottom: 30px;
+        }
+
+        .input-group {
+            margin-bottom: 20px;
+            text-align: left;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: 500;
+            color: var(--gray-800);
+        }
+
+        textarea {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+            font-family: 'Roboto', sans-serif;
+            font-size: 14px;
+            resize: vertical;
+            min-height: 80px;
+        }
+
+        button {
+            background: var(--primary-color);
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 6px;
+            font-size: 16px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: background 0.2s;
+            margin-top: 10px;
+        }
+
+        button:hover {
+            background: #1c64f2;
+        }
+
+        .output {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+            text-align: left;
+        }
+
+        .output h3 {
+            margin-top: 0;
+            margin-bottom: 15px;
+            color: var(--gray-800);
+            font-size: 18px;
+        }
+
+        .output-content {
+            background: #f1f5f9;
+            padding: 15px;
+            border-radius: 6px;
+            font-family: 'Courier New', monospace;
+            font-size: 14px;
+            white-space: pre-wrap;
+            word-break: break-all;
+        }
+
+        .steps {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+            margin-top: 30px;
+            text-align: left;
+        }
+
+        .steps h3 {
+            margin-top: 0;
+            margin-bottom: 15px;
+            color: var(--gray-800);
+            font-size: 18px;
+        }
+
+        .steps ul {
+            margin: 0;
+            padding-left: 20px;
+        }
+
+        .steps li {
+            margin-bottom: 8px;
+        }
+
+        @media (max-width: 500px) {
+            h1 {
+                font-size: 24px;
+            }
+            
+            .controls,
+            .output,
+            .steps {
+                padding: 20px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <a href="index.html" class="back-to-menu">返回目录</a>
+    <div class="container">
+        <h1>字符串转16进制打包</h1>
+        
+        <div class="controls">
+            <div class="input-group">
+                <label for="inputString">输入字符串：</label>
+                <textarea id="inputString" placeholder="例如：AT+B200"></textarea>
+            </div>
+            <button onclick="convert()">转换</button>
+        </div>
+        
+        <div class="output">
+            <h3>输出结果：</h3>
+            <div class="output-content" id="output"></div>
+        </div>
+        
+        <div class="steps">
+            <h3>转换步骤：</h3>
+            <ul>
+                <li>1. 在输入字符串末尾补全结束符“\r\n”</li>
+                <li>2. 转换成16进制数</li>
+                <li>3. 后面加一个0x00</li>
+                <li>4. 前面加上打包数据：80 80 EE 11 E3 04（其中第4个字节是报长）</li>
+                <li>5. 计算CRC-16/MODBUS校验位（80 80 EE不参与计算）</li>
+                <li>6. 输出最终结果</li>
+            </ul>
+        </div>
+    </div>
+    
+    <script>
+        // CRC-16/MODBUS 校验函数
+        function calculateCRC16(data) {
+            let crc = 0xFFFF;
+            for (let i = 0; i < data.length; i++) {
+                crc ^= data[i];
+                for (let j = 0; j < 8; j++) {
+                    if ((crc & 1) === 1) {
+                        crc = (crc >> 1) ^ 0xA001;
+                    } else {
+                        crc >>= 1;
+                    }
+                }
+            }
+            // 高字节在后
+            return [(crc & 0xFF), (crc >> 8) & 0xFF];
+        }
+        
+        // 字符串转16进制数组
+        function stringToHexArray(str) {
+            const hexArray = [];
+            for (let i = 0; i < str.length; i++) {
+                hexArray.push(str.charCodeAt(i));
+            }
+            return hexArray;
+        }
+        
+        // 数组转16进制字符串
+        function hexArrayToString(arr) {
+            return arr.map(byte => byte.toString(16).padStart(2, '0').toUpperCase()).join(' ');
+        }
+        
+        function convert() {
+            const input = document.getElementById('inputString').value.trim();
+            if (!input) {
+                document.getElementById('output').textContent = '请输入字符串';
+                return;
+            }
+            
+            // 1. 补全结束符 "\r\n"（字面字符）
+            const strWithEnding = input + '\\r\\n';
+            
+            // 2. 转换成16进制数组
+            const hexArray = stringToHexArray(strWithEnding);
+            
+            // 3. 后面加一个0x00
+            const dataWithZero = [...hexArray, 0x00];
+            
+            // 4. 前面加上打包数据
+            const header = [0x80, 0x80, 0xEE, 0x11, 0xE3, 0x04];
+            
+            // 计算报长（第4个字节）：第2步的16进制数长度 + 6
+            const length = hexArray.length + 6;
+            header[3] = length;
+            
+            // 组合数据（用于CRC计算）
+            const crcData = [...header.slice(3), ...dataWithZero];
+            
+            // 5. 计算CRC-16/MODBUS校验位
+            const crc = calculateCRC16(crcData);
+            
+            // 6. 组合最终数据
+            const finalData = [...header, ...dataWithZero, ...crc];
+            
+            // 输出结果
+            document.getElementById('output').textContent = hexArrayToString(finalData);
+        }
+    </script>
+</body>
+</html>

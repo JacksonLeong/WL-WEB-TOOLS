@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>日志指令处理工具</title>
+    <style>
+        body {
+            font-family: 'Consolas', 'Monaco', monospace;
+            background-color: #1e1e1e;
+            color: #d4d4d4;
+            padding: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        h2 { color: #4ec9b0; margin-top: 0; }
+
+ 
+        /* 返回按钮样式 */
+        .back-to-menu {
+            position: fixed;
+            top: 20px;
+            left: 20px;
+            background: #45a049;
+            color: white;
+            padding: 8px 16px;
+            border-radius: 6px;
+            text-decoration: none;
+            font-size: 14px;
+            z-index: 1001; /* 提高层级 */
+            display: flex;
+            align-items: center;
+           transition: background 0.3s, transform 0.2s;
+        }
+        
+        /* 选项卡样式 */
+        .tabs {
+            display: flex;
+            border-bottom: 2px solid #3c3c3c;
+            margin-bottom: 15px;
+        }
+        .tab-btn {
+            background: none;
+            border: none;
+            color: #888;
+            padding: 10px 20px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: bold;
+            border-bottom: 2px solid transparent;
+            margin-bottom: -2px;
+        }
+        .tab-btn.active {
+            color: #4ec9b0;
+            border-bottom-color: #4ec9b0;
+        }
+        .tab-content {
+            display: none;
+        }
+        .tab-content.active {
+            display: block;
+        }
+
+        /* 设置区域样式 */
+        .settings-panel {
+            background-color: #252526;
+            border: 1px solid #3c3c3c;
+            padding: 15px;
+            border-radius: 4px;
+            display: flex;
+            gap: 20px;
+            align-items: center;
+            flex-wrap: wrap;
+            margin-bottom: 15px;
+        }
+        .input-group {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .input-group label {
+            color: #cccccc;
+            font-size: 13px;
+            margin: 0;
+            white-space: nowrap;
+        }
+        input[type="number"], input[type="text"] {
+            background-color: #3c3c3c;
+            color: #fff;
+            border: 1px solid #555;
+            padding: 6px 8px;
+            border-radius: 3px;
+            width: 60px;
+            font-family: inherit;
+        }
+        input[type="text"] {
+            width: 150px;
+            text-transform: uppercase;
+        }
+
+        textarea {
+            width: 100%;
+            height: 180px;
+            background-color: #252526;
+            color: #9cdcfe;
+            border: 1px solid #3c3c3c;
+            border-radius: 4px;
+            padding: 10px;
+            font-size: 13px;
+            resize: vertical;
+            box-sizing: border-box;
+        }
+        button {
+            background-color: #0e639c;
+            color: white;
+            border: none;
+            padding: 10px 25px;
+            font-size: 14px;
+            cursor: pointer;
+            border-radius: 4px;
+            margin: 10px 0;
+            font-weight: bold;
+            transition: background 0.2s;
+        }
+        button:hover { background-color: #1177bb; }
+        
+        /* 结果区域头部：标题+按钮 */
+        .result-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-top: 10px;
+        }
+        .section-label { font-weight: bold; margin: 0; }
+        .copy-btn {
+            background-color: #6c2c91; /* 紫色区分主按钮 */
+            padding: 6px 12px;
+            font-size: 12px;
+            margin: 0;
+        }
+        .copy-btn:hover { background-color: #863db3; }
+
+        #output, #insertOutput {
+            background-color: #252526;
+            border: 1px solid #3c3c3c;
+            border-radius: 4px;
+            padding: 10px;
+            min-height: 100px;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+            font-size: 13px;
+            color: #d4d4d4;
+            margin-top: 8px;
+        }
+        .stats { color: #808080; font-size: 12px; margin-top: 5px; }
+    </style>
+</head>
+<body>    
+    <!-- 独立返回按钮 -->
+    <a href="index.html" class="back-to-menu">&larr; 返回目录</a>
+
+    <h2>🛠️ 日志指令处理工具</h2>
+
+    <!-- 选项卡按钮 -->
+    <div class="tabs">
+        <button class="tab-btn active" onclick="switchTab('filter')">筛选数据</button>
+        <button class="tab-btn" onclick="switchTab('insert')">插入数据</button>
+    </div>
+
+    <!-- 输入区（共用） -->
+    <label class="section-label" style="margin-bottom: 8px;">1. 输入原始日志：</label>
+    <textarea id="inputLog" placeholder="在此处粘贴包含十六进制数据的日志..."></textarea>
+
+    <!-- 选项卡 1: 筛选 -->
+    <div id="filterTab" class="tab-content active">
+        <div class="settings-panel">
+            <div class="input-group">
+                <label>筛选第</label>
+                <input type="number" id="bytePosition" value="11" min="1">
+                <label>个字节</label>
+            </div>
+            <div class="input-group">
+                <label>值为 (Hex)</label>
+                <input type="text" id="byteValue" value="1F" placeholder="如: 1F">
+            </div>
+        </div>
+        <button onclick="filterLogs()">执行筛选</button>
+        
+        <div class="result-header">
+            <label class="section-label">2. 筛选结果：</label>
+            <button class="copy-btn" onclick="copyResult('output')">复制结果</button>
+        </div>
+        <div id="output">等待输入...</div>
+        <div id="stats" class="stats"></div>
+    </div>
+
+    <!-- 选项卡 2: 插入 -->
+    <div id="insertTab" class="tab-content">
+        <div class="settings-panel">
+            <div class="input-group">
+                <label>在第</label>
+                <input type="number" id="insertPos" value="27" min="0">
+                <label>个字节后面插入</label>
+            </div>
+            <div class="input-group">
+                <label>插入数据 (Hex)</label>
+                <input type="text" id="insertData" value="FF FF 00 00" placeholder="如: AA BB CC">
+            </div>
+        </div>
+        <button onclick="insertBytes()">执行插入</button>
+
+        <div class="result-header">
+            <label class="section-label">2. 修改结果：</label>
+            <button class="copy-btn" onclick="copyResult('insertOutput')">复制结果</button>
+        </div>
+        <div id="insertOutput">等待输入...</div>
+        <div id="insertStats" class="stats"></div>
+    </div>
+
+    <script>
+        // 切换选项卡
+        function switchTab(tabName) {
+            document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+            document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+            
+            if (tabName === 'filter') {
+                document.getElementById('filterTab').classList.add('active');
+                document.querySelectorAll('.tab-btn')[0].classList.add('active');
+            } else {
+                document.getElementById('insertTab').classList.add('active');
+                document.querySelectorAll('.tab-btn')[1].classList.add('active');
+            }
+        }
+
+        // 功能0: 一键复制
+        function copyResult(elementId) {
+            const element = document.getElementById(elementId);
+            const text = element.textContent;
+
+            if (!text || text === "等待输入..." || text === "未找到符合条件的指令。") {
+                alert("没有可复制的内容");
+                return;
+            }
+
+            navigator.clipboard.writeText(text).then(() => {
+                // 找到触发事件的按钮，这里我们通过DOM查找最近的copy-btn
+                // 为了简单，我们直接修改所有copy-btn的文字，或者通过事件目标
+                // 这里用一个简单的视觉反馈：
+                const btns = document.querySelectorAll('.copy-btn');
+                // 实际上我们可以用事件冒泡，但为了代码简洁，我们直接遍历
+                // 这里我们假设点击的是当前可见的那个按钮
+                
+                // 简单的实现：
+                const activeTab = document.querySelector('.tab-content.active .copy-btn');
+                const originalText = activeTab.textContent;
+                activeTab.textContent = '已复制!';
+                activeTab.style.backgroundColor = '#3d8c40'; // 绿色
+                
+                setTimeout(() => {
+                    activeTab.textContent = originalText;
+                    activeTab.style.backgroundColor = ''; // 恢复
+                }, 1000);
+
+            }).catch(err => {
+                console.error('复制失败:', err);
+                alert('复制失败，请手动选择复制');
+            });
+        }
+
+        // 功能1: 筛选逻辑
+        function filterLogs() {
+            const input = document.getElementById('inputLog').value;
+            const lines = input.split('\n');
+            const results = [];
+
+            const posInput = document.getElementById('bytePosition').value;
+            const valInput = document.getElementById('byteValue').value.trim().toUpperCase();
+
+            if (!posInput || !valInput) { alert("请输入完整的筛选条件"); return; }
+
+            const TARGET_INDEX = parseInt(posInput) - 1; 
+            const TARGET_VALUE = valInput.replace('0X', '');
+
+            for (let line of lines) {
+                const processed = processLine(line);
+                if (!processed) continue;
+
+                if (processed.bytes.length > TARGET_INDEX) {
+                    const currentByte = processed.bytes[TARGET_INDEX].trim().toUpperCase().replace('0X', '');
+                    if (currentByte === TARGET_VALUE) {
+                        results.push(line);
+                    }
+                }
+            }
+
+            const outputDiv = document.getElementById('output');
+            const statsDiv = document.getElementById('stats');
+            if (results.length === 0) {
+                outputDiv.textContent = '未找到符合条件的指令。';
+                outputDiv.style.color = '#808080';
+            } else {
+                outputDiv.textContent = results.join('\n');
+                outputDiv.style.color = '#4ec9b0';
+            }
+            statsDiv.textContent = `共处理 ${lines.length} 行，找到 ${results.length} 条匹配记录。`;
+        }
+
+        // 功能2: 插入逻辑
+        function insertBytes() {
+            const input = document.getElementById('inputLog').value;
+            const lines = input.split('\n');
+            const results = [];
+            let modifiedCount = 0;
+
+            const posInput = document.getElementById('insertPos').value;
+            const dataInput = document.getElementById('insertData').value.trim();
+
+            if (posInput === '' || !dataInput) { alert("请输入完整的插入条件"); return; }
+            
+            const INSERT_INDEX = parseInt(posInput);
+            const INSERT_BYTES = dataInput.split(/\s+/);
+
+            for (let line of lines) {
+                const processed = processLine(line);
+                
+                if (!processed) {
+                    results.push(line);
+                    continue;
+                }
+
+                const newBytes = [...processed.bytes];
+                const actualIndex = Math.min(INSERT_INDEX, newBytes.length);
+                newBytes.splice(actualIndex, 0, ...INSERT_BYTES);
+                modifiedCount++;
+
+                const infoMarker = '[INFO]';
+                const infoIdx = line.indexOf(infoMarker);
+                const prefix = line.substring(0, infoIdx + infoMarker.length);
+                const newDataStr = newBytes.join(' ');
+                
+                results.push(prefix + ' ' + newDataStr);
+            }
+
+            const outputDiv = document.getElementById('insertOutput');
+            const statsDiv = document.getElementById('insertStats');
+            
+            outputDiv.textContent = results.join('\n');
+            outputDiv.style.color = '#dcdcaa';
+            statsDiv.textContent = `处理完成，共修改 ${modifiedCount} 行数据。`;
+        }
+
+        // 辅助函数：解析一行
+        function processLine(line) {
+            const infoMarker = '[INFO]';
+            const infoIdx = line.indexOf(infoMarker);
+            
+            if (infoIdx === -1) return null;
+
+            const dataStr = line.substring(infoIdx + infoMarker.length).trim();
+            const bytes = dataStr.split(/\s+/).filter(b => b.length > 0);
+
+            if (bytes.length === 0) return null;
+
+            return {
+                prefix: line.substring(0, infoIdx),
+                bytes: bytes
+            };
+        }
+    </script>
+</body>
+</html>

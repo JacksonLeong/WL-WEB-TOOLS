@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>单通道0-10V电压转换校验工具</title>
+    <style>
+        /* 返回按钮样式 */
+        .back-to-menu {
+            position: fixed;
+            top: 20px;
+            left: 20px;
+            background: #45a049;
+            color: white;
+            padding: 8px 16px;
+            border-radius: 6px;
+            text-decoration: none;
+            font-size: 14px;
+            z-index: 1001;
+            display: flex;
+            align-items: center;
+            transition: background 0.3s, transform 0.2s;
+        }
+
+        .back-to-menu:hover {
+            background: #45a049;
+            transform: translateX(-3px);
+        }
+        
+        body {
+            font-family: 'Consolas', 'Microsoft YaHei', sans-serif;
+            max-width: 600px;
+            margin: 40px auto;
+            padding: 20px;
+            background-color: #f4f4f9;
+        }
+        h2 { color: #333; text-align: center; }
+        .card {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .input-group { margin-bottom: 20px; }
+        label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: bold;
+            color: #555;
+        }
+        input[type="number"], input[type="text"] {
+            width: 100%;
+            padding: 10px;
+            box-sizing: border-box;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 16px;
+        }
+        .btn-group { margin-top: 10px; }
+        button {
+            padding: 10px 20px;
+            background-color: #007bff;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+            margin-right: 10px;
+        }
+        button:hover { background-color: #0056b3; }
+        #commandOutput {
+            margin-top: 20px;
+            padding: 15px;
+            background-color: #2d2d2d;
+            color: #00ff00;
+            border-radius: 4px;
+            word-break: break-all;
+            font-size: 16px;
+            letter-spacing: 1px;
+        }
+    </style>
+</head>
+<body>
+    <a href="index.html" class="back-to-menu">返回目录</a>
+
+<div class="card">
+    <h2>智能指令生成器</h2>
+
+    <!-- 1. 输入原始数值 -->
+    <div class="input-group">
+        <label>1. 输入电压数值 (范围: 0-10V):</label>
+        <input type="number" id="inputVal" step="0.1" placeholder="例如: 7.5">
+        <div class="btn-group">
+            <button onclick="doConvert()">转换 (×25 → Hex)</button>
+        </div>
+    </div>
+
+    <!-- 2. 转换后的Hex值 (可编辑) -->
+    <div class="input-group">
+        <label>2. 目标Hex值 (可手动修改):</label>
+        <input type="text" id="hexVal" placeholder="将显示转换后的十六进制">
+        <div class="btn-group">
+            <button onclick="generateFullCommand()">重新生成并校验</button>
+        </div>
+    </div>
+
+    <!-- 3. 最终指令输出 -->
+    <div class="input-group">
+        <label>3. 完整指令 (含校验):</label>
+        <div id="commandOutput">等待生成指令...</div>
+    </div>
+</div>
+
+<script>
+    /**
+     * CRC-16/MODBUS 校验算法
+     * 对应你示例中的 1D FD 校验码生成逻辑
+     */
+    function calculateCRC16(dataArray) {
+        let crc = 0xFFFF;
+        for (let i = 0; i < dataArray.length; i++) {
+            crc ^= dataArray[i];
+            for (let j = 0; j < 8; j++) {
+                if (crc & 0x0001) {
+                    crc = (crc >> 1) ^ 0xA001;
+                } else {
+                    crc >>= 1;
+                }
+            }
+        }
+        return crc;
+    }
+
+    // 辅助：字节转2位Hex字符串
+    function byteToStr(byte) {
+        return ('0' + byte.toString(16).toUpperCase()).slice(-2);
+    }
+
+    // 第一步：数值转换
+    function doConvert() {
+        const input = document.getElementById('inputVal').value;
+        if (!input) return alert('请先输入数值！');
+
+        const val = parseFloat(input);
+        const result = val * 25;
+        
+        // 限制在0-255之间 (1个字节)，如果需要支持多字节可修改此处
+        if (result > 255) {
+            alert("警告：计算结果超过0xFF，将截取低8位");
+        }
+
+        const hexStr = byteToStr(Math.round(result) & 0xFF);
+        document.getElementById('hexVal').value = hexStr;
+        
+        // 自动触发一次指令生成
+        generateFullCommand();
+    }
+
+    // 第二步：生成完整指令
+    function generateFullCommand() {
+        const hexInput = document.getElementById('hexVal').value.trim();
+        
+        // 校验输入格式
+        if (!/^[0-9A-Fa-f]{2}$/.test(hexInput)) {
+            return alert('请输入有效的2位十六进制数值 (如 AF)');
+        }
+
+        const dynamicByte = parseInt(hexInput, 16);
+
+        // 构建指令帧结构
+        // 模板: 80 80 EE [Length ID 05 Data 01 01] [CRC_L CRC_H]
+        // 其中待校验部分是: 08 F5 05 B1 01 01 (对应示例)
+        
+        // 1. 固定头部 (前3字节)
+        const header = [0x80, 0x80, 0xEE];
+
+        // 2. 数据载荷 (待校验部分，从第4字节开始到倒数第3字节)
+        // 对应示例: 08(长度) F5(ID) 05 [动态替换位] 01 01
+        const payload = [0x08, 0xF5, 0x05, dynamicByte, 0x01, 0x01];
+
+        // 3. 计算校验码
+        const crc = calculateCRC16(payload);
+        const crcLow = crc & 0xFF;         // 低字节在前 (如 1D)
+        const crcHigh = (crc >> 8) & 0xFF; // 高字节在后 (如 FD)
+
+        // 4. 拼接完整指令
+        const fullPacket = [...header, ...payload, crcLow, crcHigh];
+        
+        // 5. 转换为字符串显示
+        const outputStr = fullPacket.map(byteToStr).join(' ');
+        
+        document.getElementById('commandOutput').innerText = outputStr;
+    }
+</script>
+
+</body>
+</html>
